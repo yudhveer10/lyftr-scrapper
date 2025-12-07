@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lyftr AI Scraper</title>
+    <style>
+        :root { --primary: #2563eb; --bg: #f8fafc; --text: #1e293b; }
+        body { font-family: -apple-system, system-ui, sans-serif; max-width: 900px; margin: 0 auto; padding: 2rem; background: var(--bg); color: var(--text); }
+        .container { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        h1 { margin-top: 0; color: var(--primary); }
+        
+        /* Input Group */
+        .input-group { display: flex; gap: 10px; margin-bottom: 2rem; }
+        input[type="url"] { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 16px; }
+        button { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: 500; }
+        button:disabled { opacity: 0.7; cursor: not-allowed; }
+        button:hover:not(:disabled) { opacity: 0.9; }
+
+        /* Loading & Error */
+        #loading { display: none; color: #64748b; margin-bottom: 1rem; }
+        #error { display: none; padding: 1rem; background: #fef2f2; color: #991b1b; border-radius: 4px; margin-bottom: 1rem; border: 1px solid #fecaca; }
+
+        /* Results Area */
+        #results { display: none; }
+        .meta-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 1px solid #e2e8f0; }
+        .meta-item label { display: block; font-size: 0.875rem; color: #64748b; margin-bottom: 0.25rem; }
+        .meta-item span { font-weight: 600; }
+
+        /* Sections Accordion */
+        .section-item { border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 0.5rem; overflow: hidden; }
+        .section-header { padding: 1rem; background: #f1f5f9; cursor: pointer; display: flex; justify-content: space-between; align-items: center; user-select: none; }
+        .section-header:hover { background: #e2e8f0; }
+        .section-content { display: none; padding: 1rem; border-top: 1px solid #e2e8f0; background: white; }
+        .section-content.open { display: block; }
+        
+        pre { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 4px; overflow-x: auto; font-size: 14px; }
+        .download-btn { display: inline-block; margin-top: 1rem; text-decoration: none; background: #0f172a; color: white; padding: 10px 20px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Universal Web Scraper</h1>
+        
+        <div class="input-group">
+            <input type="url" id="urlInput" placeholder="https://example.com" required>
+            <button id="scrapeBtn" onclick="startScrape()">Scrape URL</button>
+        </div>
+
+        <div id="loading">Scanning target... (this may take a few seconds)</div>
+        <div id="error"></div>
+
+        <div id="results">
+            <div class="meta-info" id="metaInfo">
+                </div>
+            
+            <h3>Extracted Sections</h3>
+            <div id="sectionsList">
+                </div>
+
+            <a href="#" id="downloadLink" class="download-btn" download="scrape_result.json">Download Full JSON</a>
+        </div>
+    </div>
+
+    <script>
+        async function startScrape() {
+            const urlInput = document.getElementById('urlInput');
+            const scrapeBtn = document.getElementById('scrapeBtn');
+            const loading = document.getElementById('loading');
+            const errorDiv = document.getElementById('error');
+            const resultsDiv = document.getElementById('results');
+            
+            // Reset UI
+            errorDiv.style.display = 'none';
+            resultsDiv.style.display = 'none';
+            loading.style.display = 'block';
+            scrapeBtn.disabled = true;
+
+            try {
+                const response = await fetch('/scrape', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: urlInput.value })
+                });
+
+                const data = await response.json();
+                
+                if (!response.ok) throw new Error(data.detail || 'Scraping failed');
+                
+                renderResults(data.result);
+                resultsDiv.style.display = 'block';
+
+            } catch (err) {
+                errorDiv.textContent = err.message;
+                errorDiv.style.display = 'block';
+            } finally {
+                loading.style.display = 'none';
+                scrapeBtn.disabled = false;
+            }
+        }
+
+        function renderResults(result) {
+            // 1. Render Meta
+            const metaHtml = `
+                <div class="meta-item"><label>Title</label><span>${result.meta.title || '-'}</span></div>
+                <div class="meta-item"><label>Language</label><span>${result.meta.language || '-'}</span></div>
+                <div class="meta-item"><label>Scraped At</label><span>${new Date(result.scrapedAt).toLocaleTimeString()}</span></div>
+            `;
+            document.getElementById('metaInfo').innerHTML = metaHtml;
+
+            // 2. Render Sections
+            const sectionsContainer = document.getElementById('sectionsList');
+            sectionsContainer.innerHTML = '';
+
+            result.sections.forEach(sec => {
+                const div = document.createElement('div');
+                div.className = 'section-item';
+                // Create minimal label from text if label is missing
+                const label = sec.label || sec.id;
+                
+                div.innerHTML = `
+                    <div class="section-header" onclick="toggleSection(this)">
+                        <strong>${label}</strong>
+                        <small style="color: #64748b">${sec.type}</small>
+                    </div>
+                    <div class="section-content">
+                        <p><strong>Text Preview:</strong> ${sec.content.text ? sec.content.text.substring(0, 100) + '...' : 'No text'}</p>
+                        <details>
+                            <summary style="cursor:pointer; color:var(--primary); margin: 0.5rem 0;">View Full JSON</summary>
+                            <pre>${JSON.stringify(sec, null, 2)}</pre>
+                        </details>
+                    </div>
+                `;
+                sectionsContainer.appendChild(div);
+            });
+
+            // 3. Setup Download
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(result, null, 2));
+            const dlAnchor = document.getElementById('downloadLink');
+            dlAnchor.setAttribute("href", dataStr);
+        }
+
+        function toggleSection(header) {
+            const content = header.nextElementSibling;
+            content.classList.toggle('open');
+        }
+    </script>
+</body>
+</html>
